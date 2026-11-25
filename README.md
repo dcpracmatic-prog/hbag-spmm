@@ -43,6 +43,34 @@ C_ad, state = hbag.spmm_hbag_adaptive(A, B, return_state=True)
 print(state.schedule_mode, state.chunk, state.TERM_U, state.nnz_cv)
 ```
 
+## Parámetros SOL-ART (qué mide cada uno)
+
+`spmm_hbag_adaptive(..., return_state=True)` devuelve un `GovernanceState`
+calculado sobre la matriz de salida `C`. Los nombres se conservan tal cual
+están en el motor; la línea de cada uno dice en llano qué mide.
+
+Estabilidad de la varianza de `C`. Vale 1 cuando los valores de `C` casi no se dispersan y baja cuando se dispersan mucho:
+- **`C_Coherencia`** = `1 / (1 + var(C))`
+
+Estabilidad de la media de `C`. Vale 1 cuando la media de `C` está en cero y baja cuando se aleja de cero:
+- **`B_Balance`** = `exp(-|mean(C)|)`
+
+Suavidad local de `C`. Vale 1 cuando posiciones vecinas tienen valores casi iguales y baja con saltos bruscos (se mide sobre las primeras 100 000 posiciones):
+- **`G_Gradiente`** = `1 / (1 + mean|diff(C)|)`
+
+Cercanía a la escala de referencia. Vale 1 cuando el máximo de `|C|` está en `V_xi` (14.9 por defecto) y baja cuando se aleja en cualquier dirección:
+- **`A_Azar`** = `exp(-|max|C| - V_xi| / V_xi)`
+
+Índice global de homeostasis. Es la suma ponderada de los cuatro anteriores; si es ≥ 0.5, `Homeostasis` es `True`:
+- **`TERM_U`** = `0.60·C_Coherencia + 0.30·B_Balance + 0.05·G_Gradiente + 0.05·A_Azar`
+
+Irregularidad del trabajo, no de los valores: desviación estándar dividida por la media de nnz por fila. Vale 0 cuando todas las filas tienen el mismo número de nnz:
+- **`nnz_cv`** = `std(nnz por fila) / mean(nnz por fila)`
+
+El schedule se decide con `TERM_U` y `nnz_cv` (ver `SOLARTEngine.decide_schedule`):
+TERM_U ≥ 0.75 y CV < 0.35 → static; TERM_U ≥ 0.55 y CV < 0.80 → guided;
+CV ≥ 1.0 → balanced (partición exacta por nnz); el resto → dynamic.
+
 ## Comandos del Makefile (todos verificados, exit 0)
 
 | Comando | Que hace |

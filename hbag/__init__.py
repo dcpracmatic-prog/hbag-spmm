@@ -4,6 +4,7 @@ HBAG — Sparse Matrix × Dense Matrix (SpMM) with adaptive homeostasis schedule
 Public API
 ----------
 spmm_hbag(A, B)                 single-thread core
+spmm_hbag_bounded(A, B)         single-thread core + per-entry error bound (C, Bound)
 spmm_hbag_omp(A, B)             OpenMP dynamic,64 (classic)
 spmm_hbag_native(A, B, threads) 64-bit indices, classic schedule
 spmm_hbag_adaptive(A, B, ...)   64-bit + SOL-ART homeostasis schedule
@@ -53,6 +54,18 @@ _lib.spmm_hbag_core.argtypes = [
     ctypes.c_int,
 ]
 _lib.spmm_hbag_core.restype = None
+
+_HAS_BOUNDED = hasattr(_lib, "spmm_hbag_core_bounded")
+if _HAS_BOUNDED:
+    _lib.spmm_hbag_core_bounded.argtypes = [
+        ctypes.POINTER(CSRMatrix),
+        ctypes.POINTER(ctypes.c_float),
+        ctypes.POINTER(ctypes.c_float),
+        ctypes.POINTER(ctypes.c_double),
+        ctypes.c_int,
+        ctypes.c_int,
+    ]
+    _lib.spmm_hbag_core_bounded.restype = None
 
 _HAS_OMP = hasattr(_lib, "spmm_hbag_core_omp")
 if _HAS_OMP:
@@ -347,6 +360,49 @@ def spmm_hbag(A_sparse, B: np.ndarray) -> np.ndarray:
     return C
 
 
+def spmm_hbag_bounded(A_sparse, B: np.ndarray) -> Tuple[np.ndarray, np.ndarray]:
+    """SpMM de un solo hilo que devuelve (C, Bound).
+
+    C es el mismo resultado que spmm_hbag (float32). Bound (float64, misma
+    forma que C) es una cota superior por entrada del error absoluto de C
+    frente al producto exacto en aritmetica real, con redondeo binary32 por
+    operacion. Modelo: regla de propagacion de RR-PF BoundedNum; ver
+    src/spmm.c. Sin cota de error para entradas no finitas.
+    """
+    if not _HAS_BOUNDED:
+        raise RuntimeError("libhbag.so sin spmm_hbag_core_bounded; recompila.")
+    row_ptr, col_idx, values = _extract_csr(A_sparse)
+
+    row_ptr_c = np.ascontiguousarray(row_ptr, dtype=np.int32)
+    col_idx_c = np.ascontiguousarray(col_idx, dtype=np.int32)
+    values_c = np.ascontiguousarray(values, dtype=np.float32)
+    B_c = np.ascontiguousarray(B, dtype=np.float32)
+    if B_c.ndim != 2:
+        raise ValueError("B debe ser 2-D (n, k)")
+
+    N = len(row_ptr_c) - 1
+    K = B_c.shape[1]
+
+    A_struct = CSRMatrix(
+        row_ptr_c.ctypes.data_as(ctypes.POINTER(ctypes.c_int)),
+        col_idx_c.ctypes.data_as(ctypes.POINTER(ctypes.c_int)),
+        values_c.ctypes.data_as(ctypes.POINTER(ctypes.c_float)),
+        len(values_c),
+    )
+
+    C = np.zeros((N, K), dtype=np.float32)
+    Bound = np.zeros((N, K), dtype=np.float64)
+    _lib.spmm_hbag_core_bounded(
+        ctypes.byref(A_struct),
+        B_c.ctypes.data_as(ctypes.POINTER(ctypes.c_float)),
+        C.ctypes.data_as(ctypes.POINTER(ctypes.c_float)),
+        Bound.ctypes.data_as(ctypes.POINTER(ctypes.c_double)),
+        N,
+        K,
+    )
+    return C, Bound
+
+
 def spmm_hbag_omp(A_sparse, B: np.ndarray) -> np.ndarray:
     """Variante multi-hilo (OpenMP) de spmm_hbag. Respeta OMP_NUM_THREADS
     del entorno -- no fija un numero de hilos. El speedup real depende de
@@ -529,6 +585,7 @@ def spmm_hbag_adaptive(
 
 __all__ = [
     "spmm_hbag",
+    "spmm_hbag_bounded",
     "spmm_hbag_omp",
     "spmm_hbag_native",
     "spmm_hbag_adaptive",

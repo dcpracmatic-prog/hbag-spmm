@@ -18,9 +18,9 @@
   hardware distinto sean válidas.
 - **Generación de esparsidad no-uniforme por bloques de filas** (densidad
   variable en bloques de 32 filas) en vez de densidad uniforme pura —
-  Nota: esto es una aproximación simple, no un dataset real. Sigue
-  pendiente correr contra matrices reales (ej. SuiteSparse Matrix
-  Collection) antes de publicar como representativo de carga real.
+  Nota: esto es una aproximación simple. Las matrices reales (grafos
+  SNAP, grilla y FEM de SuiteSparse) están en la sección «Matrices
+  reales» más abajo; ahí el speedup baja en grafos irregulares.
 
 ## Resultados de tiempo — multi-hardware
 
@@ -189,12 +189,130 @@ típica de un runner gratuito de GitHub Actions. `tests/test_correctness.py`
 incluye la misma metodología a escala reducida (2000×3000, K=64) contra
 PyTorch/MKL, que sí corre en cada push.
 
+## Matrices reales (SuiteSparse / SNAP) — medición y conclusión
+
+Esta sección responde a la pregunta que dejaba abierta la generación
+sintética: ¿el speedup se mantiene con matrices reales? Respuesta corta:
+**la dirección se mantiene en las 10 matrices; la magnitud cae en grafos
+irregulares y se mantiene en matrices regulares (grilla y FEM).**
+
+### Qué se midió
+
+- **Matrices**: 8 reales + 2 sintéticas de control (las mismas dos del
+  harness de arriba, N=2048 d=0.02 y N=20000 d=0.008).
+  - Grafos (SNAP, `snap.stanford.edu`): `web-Google` (web), `amazon0302`
+    (co-compra), `roadNet-CA` (red vial).
+  - Malla (SuiteSparse `McRae/ecology2`, ~5 no-ceros por fila, 1M filas):
+    `ecology2`.
+  - FEM (SuiteSparse `Boeing`, espejo UF): `bcsstk36`, `bcsstk38`,
+    `bcsstk39`, `pwtk`. Dimensiones y nnz verificados contra el listado de
+    SuiteSparse en bcsstk36, bcsstk38 y bcsstk39 (23,052 / 1,143,140;
+    8,032 / 355,460; 46,772 / 2,060,662). pwtk y ecology2 no se contrastaron
+    contra el listado oficial; sus nnz salen de la misma conversión.
+- **Valores**: SNAP no trae valores numéricos. Se usa la estructura real con
+  valores uniformes en [-1, 1) con semilla fija; para las matrices FEM y la
+  grilla los valores son los del archivo. Sí importa para el error: los
+  valores de SNAP no son "reales", la estructura sí.
+- **Kernels**: `std` (referencia CSR), `hbag_core` (un hilo), `omp` y
+  `omp64` (2 hilos), `omp64_adaptive` (2 hilos, schedule elegido por
+  `SOLARTEngine.decide_schedule` con TERM_U=0.55 y CV de nnz/fila).
+- **K = 32**, columnas densas de `float32`.
+- **Tiempo**: por pasada, mejor de 5 repeticiones tras 1 calentamiento
+  (`tools/real_bench.c`). Se hacen **3 pasadas independientes** y se reporta
+  la mediana (y el rango min–max de speedup entre pasadas).
+- **Corrección**: `max_err` es el error absoluto máximo contra
+  `spmm_csr_std` sobre toda la salida. Como las matrices tienen magnitudes
+  muy distintas (|C| va de 3 a 2·10^14), el error absoluto no es comparable
+  entre matrices; por eso se reporta también `max_rel_err = max_err /
+  max|C_ref|`.
+- **Hardware**: sandbox de **2 núcleos (Intel Xeon @ 2.60 GHz), 3 GB de
+  RAM**. No es el hardware de las tablas de Colab/Kaggle de arriba. Los
+  números absolutos no son comparables con esas tablas; solo lo son las
+  relaciones dentro de esta tabla.
+
+Reproducir:
+
+```bash
+make real_bench
+python3 tools/prepare_real_matrices.py          # genera /home/user/data/csr/*.bin
+for i in 1 2 3; do python3 tools/run_real_bench.py --out results/real_matrices_2core_run$i.csv --threads 2 --K 32 --trials 5; done
+python3 tools/aggregate_real_bench.py results/real_matrices_2core_run*.csv > results/real_matrices_summary.md
+```
+
+### Tabla (mediana de 3 pasadas, cada una mejor de 5)
+
+| Matriz | Filas | nnz | CV nnz/fila | std (ms) | hbag_core, 1 hilo | omp64, 2 hilos | omp64_adaptive, 2 hilos | max_err abs | max_rel_err |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| web-Google | 916,428 | 5,105,039 | 1.18 | 394.4 | 167.6 ms, **2.33x** (2.23–2.35) | 81.5 ms, 5.01x | 79.7 ms, 5.26x | 3.34e-06 | 1.51e-07 |
+| amazon0302 | 262,111 | 1,234,877 | 0.20 | 71.1 | 24.3 ms, **2.92x** (2.92–2.97) | 10.9 ms, 6.08x | 12.0 ms, 6.38x | 4.77e-07 | 1.26e-07 |
+| roadNet-CA | 1,971,281 | 5,533,214 | 0.36 | 264.0 | 98.8 ms, **2.67x** (2.60–3.03) | 52.6 ms, 5.02x | 43.4 ms, 6.09x | 4.77e-07 | 1.33e-07 |
+| ecology2 | 999,999 | 4,995,991 | 0.01 | 181.1 | 35.9 ms, **5.04x** (4.76–5.11) | 22.4 ms, 8.09x | 18.9 ms, 9.60x | 1.53e-05 | 1.96e-07 |
+| bcsstk36 | 23,052 | 1,143,140 | 0.25 | 37.4 | 5.6 ms, **6.66x** (6.64–6.79) | 2.8 ms, 13.42x | 2.8 ms, 13.71x | 1.60e+01 | 1.09e-07 |
+| bcsstk38 | 8,032 | 355,460 | 0.46 | 11.9 | 1.7 ms, **6.92x** (6.81–6.99) | 0.8 ms, 14.03x | 0.9 ms, 13.82x | 3.28e+04 | 7.99e-08 |
+| bcsstk39 | 46,772 | 2,060,662 | 0.13 | 66.5 | 10.2 ms, **6.74x** (6.46–6.84) | 5.2 ms, 12.83x | 5.2 ms, 13.44x | 1.92e+02 | 1.52e-07 |
+| pwtk | 217,918 | 11,524,432 | 0.10 | 379.4 | 55.3 ms, **6.77x** (6.77–7.12) | 29.5 ms, 12.98x | 28.6 ms, 13.36x | 1.60e+01 | 1.71e-07 |
+| *sintética N=2048, d=0.02* | 2,048 | 136,179 | — | 4.5 | 0.7 ms, **6.41x** (6.25–6.42) | 0.4 ms, 12.15x | 0.4 ms, 12.64x | 3.05e-05 | 1.96e-07 |
+| *sintética N=20000, d=0.008* | 20,000 | 5,147,899 | — | 223.2 | 47.5 ms, **4.75x** (4.50–4.84) | 26.1 ms, 8.76x | 25.8 ms, 8.88x | 9.92e-05 | 2.98e-07 |
+
+Speedups son respecto a `std` (un hilo). `omp64` y `omp64_adaptive` usan
+2 hilos, así que su speedup mezcla paralelismo con la mejora de caché.
+Tabla completa por pasada: `results/real_matrices_summary.md` y los CSV
+`results/real_matrices_2core_run{1,2,3}.csv`.
+
+### Conclusión
+
+1. **Corrección en matrices reales**: en las 10 matrices y los 5 kernels, el
+   error relativo máximo es ~2·10^-7 (precisión de float32 con 2 hilos y
+   reordenación de sumas). No hay error de implementación visible en ninguna
+   matriz real. El error absoluto no se compara entre matrices: depende de la
+   magnitud de la salida.
+2. **`hbag_core` contra `std`, un hilo: el speedup sí se mantiene, pero cae en
+   grafos.** En las matrices sintéticas el speedup es 4.75x–6.41x. En grafos
+   reales irregulares baja a **2.3x (web-Google), 2.7x (roadNet-CA) y 2.9x
+   (amazon0302)**. Es una caída real, no ruido: la dispersión entre pasadas es
+   menor que la diferencia. La grilla `ecology2` (CV 0.01) queda en 5.0x y las
+   FEM en 6.4x–6.9x, es decir, al nivel de las sintéticas.
+   Hipótesis (no medida en esta sección): la ganancia depende de la
+   regularidad de la estructura de filas. Con grafos de cola larga (CV 1.18 en
+   web-Google) el acceso a `B` es menos local. El CV de nnz/fila es el
+   predictor que ya usa el schedule adaptativo; con 3 grafos no alcanza para
+   confirmarlo.
+3. **Kernels de 2 hilos (`omp64`, `omp64_adaptive`) contra `std`**: entre
+   4.8x y 14x según la matriz; el número mayor en FEM. Como es sobre 2 núcleos,
+   no sirve para estimar el comportamiento en 8 o más núcleos.
+4. **`omp64_adaptive` contra `omp64`: no hay una ganancia general.** Hay una
+   mejora clara en `ecology2` (mediana 18.9 vs 22.4 ms; el máximo de las 3
+   pasadas adaptativas, 20.6 ms, queda por debajo del mínimo de `omp64`, 20.9
+   ms) y una sugerente en `roadNet-CA` (43 vs 53 ms; los rangos se solapan
+   parcialmente: 40–49 vs 45–56 ms). En `amazon0302` el adaptativo es más lento
+   en la mediana (12.0 vs 10.9 ms) y en el resto la diferencia cae dentro del
+   ruido. **No se afirma que el schedule adaptativo mejore el tiempo en
+   general.** En esta máquina solo se distingue en una matriz de ocho.
+5. **Lo que no se mide aquí**: `balanced` (modo 3) con más de 2 hilos, hardware
+   distinto al sandbox, y SpMM con K grande (K=32 en todas estas corridas).
+
+### Procedencia de los datos (honesta)
+
+- SuiteSparse (`sparse.tamu.edu`) estaba caído durante la medición; las
+  matrices FEM y la grilla vienen del espejo de la Universidad de Florida
+  (`cise.ufl.edu/research/sparse/MM/`), con los mismos archivos Matrix Market.
+  Dimensiones y nnz de bcsstk36/38/39 coinciden con el listado oficial.
+- Una primera versión de este benchmark usó archivos del NIST Matrix Market
+  con nombres `bcsstk36/38/39` que **no** eran las matrices de SuiteSparse
+  (p. ej. bcsstk36 con 4,884 filas en lugar de 23,052). Esos resultados se
+  descartaron y no están en esta tabla.
+- Los grafos de SNAP se leen como lista de aristas; la dimensión es
+  `max_id + 1` (web-Google tiene 916,428 filas en SuiteSparse, aunque el
+  encabezado de SNAP dice 875,713).
+
 ## Lo que este benchmark NO afirma
 
 - No compara contra librerías de GPU/TPU real (cuSPARSE, etc.) — todas
   las variantes de este repo son CPU-only.
-- La generación de matriz dispersa usa un patrón de densidad no-uniforme
-  simple (por bloques de filas) o aleatorio uniforme, no un dataset real.
+- Las cifras de las secciones anteriores usan matrices sintéticas (patrón
+  por bloques de filas o uniforme). La sección «Matrices reales» mide 8
+  matrices reales en un sandbox de 2 núcleos, con la caída de speedup que ahí
+  se describe.
 - El speedup no es una constante — depende de la microarquitectura del
   CPU, el número de núcleos reales, y qué se usa como punto de
   comparación (CSR de referencia vs scipy vs MKL dan números muy

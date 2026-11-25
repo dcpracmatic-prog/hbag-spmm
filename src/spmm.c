@@ -1,3 +1,4 @@
+#include <math.h>
 #include <stdlib.h>
 #include <string.h>
 #include <omp.h>
@@ -32,6 +33,54 @@ void spmm_hbag_core(const CSRMatrix *A, const float *B, float *C, int n, int k) 
             }
         }
     }
+}
+
+/* Cota de error acotada por entrada (ver spmm.h). Un solo hilo.
+ *
+ * Modelo: cada producto y cada suma se redondean a binary32 (round to
+ * nearest, unidad de redondeo u = 2^-24). Para la entrada (i,c) con
+ * q_j = A[i,j]*B[j,c] (exacto en reales) y s_j la suma parcial calculada:
+ *   |p_j - q_j| <= u|q_j| <= 2u|p_j|         (producto, p_j = fl(q_j))
+ *   |s_j - (s_{j-1}+p_j)| <= u|s_j|/(1-u)    (suma)
+ * Con E_j = s_j - sum_{t<=j} q_t se obtiene el paso de propagacion
+ *   |E_j| <= |E_{j-1}| + 2u(|p_j| + |s_j|),
+ * que es la regla de RR-PF BoundedNum (add: cotas sumadas + eps; mul: eps
+ * de redondeo del producto) con eps = 2u|.| para cada operacion. Con
+ * FMA el termino de producto solo sobra: la cota sigue valida.
+ *
+ * La acumulacion de la cota se hace en double. Cada suma/multiplicacion
+ * de la cota redondea con error relativo <= 2^-53; se infla el resultado
+ * por (1 + (2*nnz_fila + 4)*2^-53) para absorberlo. Orden de sumas: el
+ * mismo que spmm_hbag_core (j ascendente), asi que C coincide con el. */
+void spmm_hbag_core_bounded(const CSRMatrix *A, const float *B, float *C,
+                            double *Bound, int n, int k) {
+    const double two_u = 2.0 * (1.0 / 16777216.0);      /* 2u = 2^-23 */
+    double *acc = (double *)malloc((size_t)k * sizeof(double));
+    for (int i = 0; i < n; i++) {
+        int row_start = A->row_ptr[i];
+        int row_end = A->row_ptr[i + 1];
+        float *c_row = &C[i * k];
+        double *b_out = &Bound[(size_t)i * k];
+        memset(c_row, 0, k * sizeof(float));
+        for (int c = 0; c < k; c++) acc[c] = 0.0;
+
+        for (int j = row_start; j < row_end; j++) {
+            float val = A->values[j];
+            int col = A->col_idx[j];
+            const float *b_row = &B[col * k];
+            for (int c = 0; c < k; c++) {
+                float p = val * b_row[c];
+                float s = c_row[c] + p;
+                c_row[c] = s;
+                acc[c] += fabs((double)p) + fabs((double)s);
+            }
+        }
+
+        double row_nnz = (double)(row_end - row_start);
+        double infl = 1.0 + (2.0 * row_nnz + 4.0) * 0x1p-53;
+        for (int c = 0; c < k; c++) b_out[c] = two_u * acc[c] * infl;
+    }
+    free(acc);
 }
 
 void generate_sparse(CSRMatrix *A, int n, double density, unsigned int seed) {

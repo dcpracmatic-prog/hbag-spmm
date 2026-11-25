@@ -1,0 +1,36 @@
+$ /home/user/hbag-spmm-benchmark/real_bench --matrix /home/user/data/csr/web-Google.bin --K 32 --trials 5 --threads 2 --chunk 64 --mode 3 --csv results/real_matrices_2core_run3.csv
+web-Google: max|C_ref|=2.213398e+01
+$ /home/user/hbag-spmm-benchmark/real_bench --matrix /home/user/data/csr/amazon0302.bin --K 32 --trials 5 --threads 2 --chunk 128 --mode 1 --csv results/real_matrices_2core_run3.csv
+amazon0302: max|C_ref|=3.776881e+00
+$ /home/user/hbag-spmm-benchmark/real_bench --matrix /home/user/data/csr/roadNet-CA.bin --K 32 --trials 5 --threads 2 --chunk 128 --mode 1 --csv results/real_matrices_2core_run3.csv
+roadNet-CA: max|C_ref|=3.580963e+00
+$ /home/user/hbag-spmm-benchmark/real_bench --matrix /home/user/data/csr/ecology2.bin --K 32 --trials 5 --threads 2 --chunk 128 --mode 1 --csv results/real_matrices_2core_run3.csv
+ecology2: max|C_ref|=7.790770e+01
+$ /home/user/hbag-spmm-benchmark/real_bench --matrix /home/user/data/csr/bcsstk36.bin --K 32 --trials 5 --threads 2 --chunk 128 --mode 1 --csv results/real_matrices_2core_run3.csv
+bcsstk36: max|C_ref|=1.464204e+08
+$ /home/user/hbag-spmm-benchmark/real_bench --matrix /home/user/data/csr/bcsstk38.bin --K 32 --trials 5 --threads 2 --chunk 128 --mode 1 --csv results/real_matrices_2core_run3.csv
+bcsstk38: max|C_ref|=4.100142e+11
+$ /home/user/hbag-spmm-benchmark/real_bench --matrix /home/user/data/csr/bcsstk39.bin --K 32 --trials 5 --threads 2 --chunk 128 --mode 1 --csv results/real_matrices_2core_run3.csv
+bcsstk39: max|C_ref|=1.263109e+09
+$ /home/user/hbag-spmm-benchmark/real_bench --matrix /home/user/data/csr/pwtk.bin --K 32 --trials 5 --threads 2 --chunk 128 --mode 1 --csv results/real_matrices_2core_run3.csv
+pwtk: max|C_ref|=9.359536e+07
+synthetic_N2048_d0.02: volcado /home/user/data/csr/synthetic_N2048_d0.02.bin (nnz=136179)
+synthetic_N2048_d0.02: max|C_ref|=1.558743e+02
+$ /home/user/hbag-spmm-benchmark/real_bench --matrix /home/user/data/csr/synthetic_N2048_d0.02.bin --K 32 --trials 5 --threads 2 --chunk 128 --mode 1 --csv results/real_matrices_2core_run3.csv
+synthetic_N2048_d0.02: max|C_ref|=1.558743e+02
+synthetic_N20000_d0.008: volcado /home/user/data/csr/synthetic_N20000_d0.008.bin (nnz=5147899)
+synthetic_N20000_d0.008: max|C_ref|=3.329504e+02
+$ /home/user/hbag-spmm-benchmark/real_bench --matrix /home/user/data/csr/synthetic_N20000_d0.008.bin --K 32 --trials 5 --threads 2 --chunk 128 --mode 1 --csv results/real_matrices_2core_run3.csv
+synthetic_N20000_d0.008: max|C_ref|=3.329504e+02
+
+matrix | family | rows | nnz | row_nnz_cv | chunk | mode
+web-Google | graph | 916428 | 5105039 | 1.1769906051513483 | 64 | 3
+amazon0302 | graph | 262111 | 1234877 | 0.2019704354486405 | 128 | 1
+roadNet-CA | graph | 1971281 | 5533214 | 0.35814361455623583 | 128 | 1
+ecology2 | grid | 999999 | 4995991 | 0.012652872582757893 | 128 | 1
+bcsstk36 | fem | 23052 | 1143140 | 0.24644927650786053 | 128 | 1
+bcsstk38 | fem | 8032 | 355460 | 0.46204877763938423 | 128 | 1
+bcsstk39 | fem | 46772 | 2060662 | 0.13337302804203813 | 128 | 1
+pwtk | fem | 217918 | 11524432 | 0.10297102328515764 | 128 | 1
+synthetic_N2048_d0.02 | synthetic | 2048 | None | 0.4281619639115049 | 128 | 1
+synthetic_N20000_d0.008 | synthetic | 20000 | None | 0.4155232113598949 | 128 | 1

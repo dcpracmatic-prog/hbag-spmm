@@ -1,4 +1,4 @@
-.PHONY: all bench cache_probe shared hbag/libhbag.so libhbag.so run run-all test test-c test-py install clean distclean help
+.PHONY: all bench cache_probe real_bench shared hbag/libhbag.so libhbag.so run run-all test test-c test-py install clean distclean help
 CC ?= gcc
 CFLAGS ?= -O3 -march=native -mavx2 -mfma -fopenmp -Wall -fPIC
 LDFLAGS ?= -lm
@@ -11,6 +11,9 @@ bench: src/bench.c src/spmm.c src/spmm.h
 
 cache_probe: tools/cache_probe.c src/spmm.c src/spmm.h
 	$(CC) $(CFLAGS) tools/cache_probe.c src/spmm.c -o cache_probe $(LDFLAGS)
+
+real_bench: tools/real_bench.c src/spmm.c src/spmm.h
+	$(CC) $(CFLAGS) tools/real_bench.c src/spmm.c -o real_bench $(LDFLAGS)
 
 shared: hbag/libhbag.so
 
@@ -43,7 +46,7 @@ install:
 	pip install -e . --no-build-isolation
 
 clean:
-	rm -f bench cache_probe libhbag.so hbag/libhbag.so out.csr out.hbag
+	rm -f bench cache_probe real_bench libhbag.so hbag/libhbag.so out.csr out.hbag
 	rm -rf hbag/__pycache__ tests/__pycache__ .pytest_cache build *.egg-info
 
 distclean: clean

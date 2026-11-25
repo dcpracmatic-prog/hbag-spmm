@@ -309,6 +309,64 @@ def test_engine_history_is_streaming_and_deterministic():
     assert all(state.schedule_mode in (0, 1, 2, 3) for state in states)
 
 
+REAL_CSR_DIR = os.environ.get("HBAG_REAL_CSR_DIR", "/home/user/data/csr")
+
+
+def _load_csr_bin(path):
+    """Lee el formato .bin de tools/prepare_real_matrices.py."""
+    with open(path, "rb") as f:
+        rows, cols, nnz = np.fromfile(f, dtype="<i8", count=3)
+        indptr = np.fromfile(f, dtype="<i4", count=int(rows) + 1)
+        indices = np.fromfile(f, dtype="<i4", count=int(nnz))
+        data = np.fromfile(f, dtype="<f4", count=int(nnz))
+    return indptr.astype(np.int64), indices.astype(np.int64), data, int(cols)
+
+
+def test_adaptive_on_real_matrix_bcsstk38():
+    """Matriz real (SuiteSparse bcsstk38, FEM, 8032 filas, 355460 nnz).
+
+    Dos chequeos:
+      - bit-exacto contra spmm_hbag_native (garantia documentada del modo
+        adaptativo: solo cambia el reparto de filas, no la aritmetica);
+      - contra scipy en float64: error maximo <= 1e-5 * max|C_ref|, que es el
+        margen razonable para float32 con ~44 no-ceros por fila.
+
+    Se salta si el .bin no existe (ver tools/prepare_real_matrices.py). Las
+    matrices reales no van en el repo por tamano.
+    """
+    import pytest
+
+    path = os.path.join(REAL_CSR_DIR, "bcsstk38.bin")
+    if not os.path.exists(path):
+        pytest.skip(f"falta {path} (generar con tools/prepare_real_matrices.py)")
+
+    import scipy.sparse as sp
+
+    indptr, indices, data, cols = _load_csr_bin(path)
+    rows = len(indptr) - 1
+    B = _make_dense(cols, 32, seed=2026)
+
+    eng = SOLARTEngine()
+    C, state = spmm_hbag_adaptive(
+        (indptr, indices, data), B, threads=2, engine=eng, return_state=True
+    )
+    C_ref_native = spmm_hbag_native((indptr, indices, data), B, threads=2)
+
+    assert C.shape == (rows, 32)
+    assert np.all(np.isfinite(C))
+    assert np.array_equal(C, C_ref_native), "adaptive no es bit-exacto en bcsstk38"
+    assert state.nnz_cv == pytest.approx(eng.row_nnz_irregularity(indptr))
+    assert state.schedule_mode in (0, 1, 2, 3)
+
+    A64 = sp.csr_matrix(
+        (data.astype(np.float64), indices, indptr), shape=(rows, cols)
+    )
+    C_exact = A64 @ B.astype(np.float64)
+    scale = float(np.max(np.abs(C_exact)))
+    err = float(np.max(np.abs(C.astype(np.float64) - C_exact)))
+    assert err <= 1e-5 * scale, f"error {err:.3e} > 1e-5*max|C| ({scale:.3e})"
+
+
 if __name__ == "__main__":
     test_uniform_workload_is_not_marked_extreme()
     test_extreme_irregularity_selects_balanced()
@@ -319,4 +377,5 @@ if __name__ == "__main__":
     test_balanced_mode_handles_single_heavy_row()
     test_zero_nnz_matrix_is_stable_under_adaptive_path()
     test_engine_history_is_streaming_and_deterministic()
+    test_adaptive_on_real_matrix_bcsstk38()
     print("ALL ADAPTIVE TESTS PASSED")

@@ -53,7 +53,7 @@ class BuildWithGCC(build_py):
         raise RuntimeError("gcc no pudo compilar src/spmm.c en ninguna variante")
 
 setup(
-    name="hbag-spmm-adaptive",
+    name="hbag",
     version="0.3.0",
     packages=find_packages(),
     package_data={"hbag": ["libhbag.so"]},

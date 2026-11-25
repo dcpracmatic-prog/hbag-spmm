@@ -1,0 +1,8 @@
+include README.md LICENSE
+include src/spmm.c src/spmm.h
+include tests/*.py
+global-exclude *.so
+global-exclude *.pyc
+prune hbag/__pycache__
+prune results
+prune tools

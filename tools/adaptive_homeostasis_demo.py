@@ -1,5 +1,23 @@
 #!/usr/bin/env python3
-"""Demo: streaming SpMM with SOL-ART adaptive schedule feedback."""
+"""Demo: streaming SpMM with SOL-ART adaptive schedule feedback.
+
+Parámetros SOL-ART que imprime la demo (los nombres son los del motor, sin renombrar):
+
+- C_Coherencia: estabilidad de la varianza de C. Vale 1 si C casi no se dispersa.
+  Fórmula: 1 / (1 + var(C)).
+- B_Balance: estabilidad de la media de C. Vale 1 si la media de C está en cero.
+  Fórmula: exp(-|mean(C)|).
+- G_Gradiente: suavidad local de C. Vale 1 si posiciones vecinas casi no cambian.
+  Fórmula: 1 / (1 + mean|diff(C)|), sobre las primeras 100 000 posiciones.
+- A_Azar: cercanía del máximo |C| a la escala de referencia V_xi (14.9).
+  Fórmula: exp(-|max|C| - V_xi| / V_xi).
+- TERM_U: índice global de homeostasis, 0.60·C + 0.30·B + 0.05·G + 0.05·A.
+  Si es ≥ 0.5 se marca Homeostasis = True.
+- CV (nnz_cv): irregularidad del trabajo por fila, std(nnz) / mean(nnz).
+  0 = filas uniformes; valores altos = filas desbalanceadas.
+- chunk / schedule_mode: lo que el motor decide a partir de TERM_U y CV
+  (0 = dynamic, 1 = guided, 2 = static; el modo 3 = balanced aparece con CV ≥ 1).
+"""
 import os
 import sys
 import time
@@ -17,7 +35,7 @@ if not os.path.exists(so):
 
 from hbag import spmm_hbag_native, spmm_hbag_adaptive, SOLARTEngine
 
-MODE_NAME = {0: "dynamic", 1: "guided", 2: "static"}
+MODE_NAME = {0: "dynamic", 1: "guided", 2: "static", 3: "balanced"}
 
 def make_block(rows, cols, nnz, seed, skew=0.0):
     rng = np.random.default_rng(seed)
