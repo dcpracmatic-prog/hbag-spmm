@@ -72,15 +72,41 @@ def test_bound_contains_real_error(seed):
 
 
 @pytest.mark.parametrize("seed", SEEDS)
-def test_bounded_C_within_bound_of_plain_kernel(seed):
-    # The two kernels run the same operations in the same order, but the
-    # compiler may contract a*b+c into an FMA in one and not the other, so
-    # they are not bit-identical. The difference must stay inside the bound.
+def test_bounded_C_bit_exact_to_plain_kernel(seed):
+    # Same operations, same order, same FMA choice (fmaf iff __FMA__, which
+    # is also when GCC contracts the plain kernel). So C must match bitwise.
     A, B = _case(seed)
     C, Bound = hbag.spmm_hbag_bounded(A, B)
-    P = hbag.spmm_hbag(A, B).astype(np.float64)
-    diff = np.abs(C.astype(np.float64) - P)
-    assert np.all(diff <= Bound), f"max diff {diff.max()} vs bound {Bound.min()}"
+    P = hbag.spmm_hbag(A, B)
+    assert np.array_equal(C, P), f"max diff {np.abs(C - P).max()}"
+    assert np.all(np.abs(C.astype(np.float64) - P) <= Bound)
+
+
+def _big_case(seed, n=3000, k=16, density=0.01):
+    # Enough rows that schedule(dynamic,64) really splits work across threads.
+    rng = np.random.default_rng(seed)
+    A = sp_random(n, n, density=density, format="csr", dtype=np.float32,
+                  random_state=seed)
+    B = rng.standard_normal((n, k)).astype(np.float32)
+    return A, B
+
+
+@pytest.mark.parametrize("seed", [1, 2])
+def test_omp_bounded_equals_serial_bitwise(seed):
+    A, B = _big_case(seed)
+    C, Bound = hbag.spmm_hbag_bounded(A, B)
+    Co, Bo = hbag.spmm_hbag_bounded_omp(A, B)
+    assert np.array_equal(C, Co)
+    assert np.array_equal(Bound, Bo)
+
+
+@pytest.mark.parametrize("seed", SEEDS)
+def test_omp_bound_contains_real_error(seed):
+    A, B = _case(seed)
+    C, Bound = hbag.spmm_hbag_bounded_omp(A, B)
+    bad, nonzero = _check(C, Bound, _exact(A, B))
+    assert nonzero > 0
+    assert not bad, f"bound does not contain real error: {bad[:5]}"
 
 
 @pytest.mark.parametrize("seed", SEEDS)

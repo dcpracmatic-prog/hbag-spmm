@@ -54,7 +54,7 @@ class BuildWithGCC(build_py):
 
 setup(
     name="hbag",
-    version="0.3.0",
+    version="0.3.1",
     packages=find_packages(),
     package_data={"hbag": ["libhbag.so"]},
     exclude_package_data={"hbag": ["__pycache__/*", "*.pyc"]},
@@ -62,7 +62,7 @@ setup(
     cmdclass={"build_py": BuildWithGCC},
     install_requires=["numpy", "scipy"],
     python_requires=">=3.9",
-    description="Sparse x Dense matrix multiply with adaptive OpenMP scheduling (v0.3.0).",
+    description="Sparse x Dense matrix multiply with adaptive OpenMP scheduling (v0.3.1).",
     long_description="See README.md.",
     long_description_content_type="text/markdown",
     license="Apache-2.0",

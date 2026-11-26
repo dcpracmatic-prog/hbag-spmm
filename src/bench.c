@@ -1,5 +1,5 @@
 /*
- * src/bench.c -- benchmark + self-test para hbag-spmm-adaptive v0.3.0.
+ * src/bench.c -- benchmark + self-test para hbag-spmm-adaptive v0.3.1.
  *
  * Mide 7 kernels contra spmm_csr_std y verifica bit-exact entre los 3
  * modos adaptativos de spmm_hbag_core_omp64_adaptive y spmm_hbag_core_omp64.
@@ -188,7 +188,7 @@ static int run_sweep(int trials, int threads, int self_test_only,
         fprintf(csv_out, "config,label,N,K,density,nnz,threads,kernel,t_ms,max_err,status\n");
     }
     if (!csv_mode && !self_test_only) {
-        printf("hbag-spmm-adaptive v0.3.0 -- %d hilos%s\n",
+        printf("hbag-spmm-adaptive v0.3.1 -- %d hilos%s\n",
                threads > 0 ? threads : omp_get_max_threads(),
                threads > 0 ? " (fijado)" : " (de OMP_NUM_THREADS)");
         printf("========================================================================\n");

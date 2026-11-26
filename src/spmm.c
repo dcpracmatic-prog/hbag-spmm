@@ -35,52 +35,93 @@ void spmm_hbag_core(const CSRMatrix *A, const float *B, float *C, int n, int k) 
     }
 }
 
-/* Cota de error acotada por entrada (ver spmm.h). Un solo hilo.
+/* Cota de error acotada por entrada (ver spmm.h). Serial y OpenMP.
  *
  * Modelo: cada producto y cada suma se redondean a binary32 (round to
  * nearest, unidad de redondeo u = 2^-24). Para la entrada (i,c) con
  * q_j = A[i,j]*B[j,c] (exacto en reales) y s_j la suma parcial calculada:
- *   |p_j - q_j| <= u|q_j| <= 2u|p_j|         (producto, p_j = fl(q_j))
+ *   |p_j - q_j| <= u|q_j|                    (producto sin FMA)
  *   |s_j - (s_{j-1}+p_j)| <= u|s_j|/(1-u)    (suma)
  * Con E_j = s_j - sum_{t<=j} q_t se obtiene el paso de propagacion
- *   |E_j| <= |E_{j-1}| + 2u(|p_j| + |s_j|),
- * que es la regla de RR-PF BoundedNum (add: cotas sumadas + eps; mul: eps
- * de redondeo del producto) con eps = 2u|.| para cada operacion. Con
- * FMA el termino de producto solo sobra: la cota sigue valida.
+ *   |E_j| <= |E_{j-1}| + 2u(|q_j| + |s_j|),
+ * que cubre ambos casos: con FMA (s_j = fl(s_{j-1} + q_j), un solo
+ * redondeo) el termino de producto sobra y la cota sigue siendo valida,
+ * solo mas holgada. |q_j| se calcula en double: el producto de dos floats
+ * es exacto en double (24+24 bits < 53).
  *
  * La acumulacion de la cota se hace en double. Cada suma/multiplicacion
  * de la cota redondea con error relativo <= 2^-53; se infla el resultado
- * por (1 + (2*nnz_fila + 4)*2^-53) para absorberlo. Orden de sumas: el
- * mismo que spmm_hbag_core (j ascendente), asi que C coincide con el. */
-void spmm_hbag_core_bounded(const CSRMatrix *A, const float *B, float *C,
-                            double *Bound, int n, int k) {
+ * por (1 + (2*nnz_fila + 4)*2^-53) para absorberlo.
+ *
+ * C es bit-exacto a spmm_hbag_core: el mismo orden de suma (j ascendente)
+ * y, cuando el compilador contrae a*b+c en FMA (__FMA__, -mfma), aqui se
+ * usa fmaf explicitamente; sin FMA se usa producto y suma separados, igual
+ * que el clasico sin contraccion. La version OpenMP reparte filas: cada
+ * fila es independiente, asi que su resultado es identico al serial. */
+static inline void bounded_row(const CSRMatrix *A, const float *B, float *C,
+                               double *Bound, int i, int k, double *acc) {
     const double two_u = 2.0 * (1.0 / 16777216.0);      /* 2u = 2^-23 */
-    double *acc = (double *)malloc((size_t)k * sizeof(double));
-    for (int i = 0; i < n; i++) {
-        int row_start = A->row_ptr[i];
-        int row_end = A->row_ptr[i + 1];
-        float *c_row = &C[i * k];
-        double *b_out = &Bound[(size_t)i * k];
-        memset(c_row, 0, k * sizeof(float));
-        for (int c = 0; c < k; c++) acc[c] = 0.0;
+    int row_start = A->row_ptr[i];
+    int row_end = A->row_ptr[i + 1];
+    float *c_row = &C[(size_t)i * k];
+    double *b_out = &Bound[(size_t)i * k];
+    memset(c_row, 0, (size_t)k * sizeof(float));
 
+    if (acc == NULL) {
+        /* Sin memoria para la cota: C sigue correcto, la cota es infinita
+         * (valida pero inutil). Solo ocurre si malloc falla. */
         for (int j = row_start; j < row_end; j++) {
             float val = A->values[j];
-            int col = A->col_idx[j];
-            const float *b_row = &B[col * k];
-            for (int c = 0; c < k; c++) {
-                float p = val * b_row[c];
-                float s = c_row[c] + p;
-                c_row[c] = s;
-                acc[c] += fabs((double)p) + fabs((double)s);
-            }
+            const float *b_row = &B[(size_t)A->col_idx[j] * k];
+            for (int c = 0; c < k; c++) c_row[c] += val * b_row[c];
         }
+        for (int c = 0; c < k; c++) b_out[c] = INFINITY;
+        return;
+    }
 
-        double row_nnz = (double)(row_end - row_start);
-        double infl = 1.0 + (2.0 * row_nnz + 4.0) * 0x1p-53;
-        for (int c = 0; c < k; c++) b_out[c] = two_u * acc[c] * infl;
+    for (int c = 0; c < k; c++) acc[c] = 0.0;
+    for (int j = row_start; j < row_end; j++) {
+        float val = A->values[j];
+        const float *b_row = &B[(size_t)A->col_idx[j] * k];
+        for (int c = 0; c < k; c++) {
+            float s;
+#if defined(__FMA__)
+            s = fmaf(val, b_row[c], c_row[c]);
+#else
+            float p = val * b_row[c];
+            s = c_row[c] + p;
+#endif
+            c_row[c] = s;
+            double q = (double)val * (double)b_row[c];
+            acc[c] += fabs(q) + fabs((double)s);
+        }
+    }
+
+    double row_nnz = (double)(row_end - row_start);
+    double infl = 1.0 + (2.0 * row_nnz + 4.0) * 0x1p-53;
+    for (int c = 0; c < k; c++) b_out[c] = two_u * acc[c] * infl;
+}
+
+void spmm_hbag_core_bounded(const CSRMatrix *A, const float *B, float *C,
+                            double *Bound, int n, int k) {
+    double *acc = (double *)malloc((size_t)k * sizeof(double));
+    for (int i = 0; i < n; i++) {
+        bounded_row(A, B, C, Bound, i, k, acc);
     }
     free(acc);
+}
+
+void spmm_hbag_core_bounded_omp(const CSRMatrix *A, const float *B, float *C,
+                                double *Bound, int n, int k) {
+    #pragma omp parallel
+    {
+        double *acc = (double *)malloc((size_t)k * sizeof(double));
+        #pragma omp for schedule(dynamic, 64)
+        for (int i = 0; i < n; i++) {
+            bounded_row(A, B, C, Bound, i, k, acc);
+        }
+        free(acc);
+    }
 }
 
 void generate_sparse(CSRMatrix *A, int n, double density, unsigned int seed) {

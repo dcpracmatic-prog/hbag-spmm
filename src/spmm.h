@@ -20,12 +20,18 @@ void spmm_csr_std(const CSRMatrix *A, const float *B, float *C, int n, int k);
  * configuracion de referencia (ver BENCHMARKS.md). */
 void spmm_hbag_core(const CSRMatrix *A, const float *B, float *C, int n, int k);
 
-/* Variante con cota de error por entrada (un solo hilo). Devuelve C igual
- * que spmm_hbag_core y, en Bound (n*k doubles, fila-mayor), una cota
- * superior de |C_ij - exacto_ij| en aritmetica real. Modelo y propagacion:
- * ver comentario en spmm.c (regla de RR-PF BoundedNum, eps = 2^-23 * |.|). */
+/* Variante con cota de error por entrada (un solo hilo). Devuelve C
+ * bit-exacto a spmm_hbag_core y, en Bound (n*k doubles, fila-mayor), una
+ * cota superior de |C_ij - exacto_ij| en aritmetica real. Modelo y
+ * propagacion: ver comentario en spmm.c (regla de RR-PF BoundedNum). */
 void spmm_hbag_core_bounded(const CSRMatrix *A, const float *B, float *C,
                             double *Bound, int n, int k);
+
+/* Igual que spmm_hbag_core_bounded, repartiendo filas con OpenMP
+ * (schedule dynamic,64; respeta OMP_NUM_THREADS). Resultado identico al
+ * serial: cada fila se calcula igual, solo cambia quien la calcula. */
+void spmm_hbag_core_bounded_omp(const CSRMatrix *A, const float *B, float *C,
+                                double *Bound, int n, int k);
 
 /* Genera una matriz dispersa con densidad no-uniforme por bloques de filas
  * (mas representativo de datos reales que densidad uniforme pura). */

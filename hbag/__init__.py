@@ -5,6 +5,7 @@ Public API
 ----------
 spmm_hbag(A, B)                 single-thread core
 spmm_hbag_bounded(A, B)         single-thread core + per-entry error bound (C, Bound)
+spmm_hbag_bounded_omp(A, B)     OpenMP version of the bounded kernel (same C, Bound)
 spmm_hbag_omp(A, B)             OpenMP dynamic,64 (classic)
 spmm_hbag_native(A, B, threads) 64-bit indices, classic schedule
 spmm_hbag_adaptive(A, B, ...)   64-bit + SOL-ART homeostasis schedule
@@ -23,7 +24,7 @@ from typing import Any, Dict, Optional, Tuple, Union
 
 import numpy as np
 
-__version__ = "0.3.0"
+__version__ = "0.3.1"
 
 _dir = os.path.dirname(os.path.abspath(__file__))
 _lib_path = os.path.join(_dir, "libhbag.so")
@@ -66,6 +67,11 @@ if _HAS_BOUNDED:
         ctypes.c_int,
     ]
     _lib.spmm_hbag_core_bounded.restype = None
+
+_HAS_BOUNDED_OMP = hasattr(_lib, "spmm_hbag_core_bounded_omp")
+if _HAS_BOUNDED_OMP:
+    _lib.spmm_hbag_core_bounded_omp.argtypes = _lib.spmm_hbag_core_bounded.argtypes
+    _lib.spmm_hbag_core_bounded_omp.restype = None
 
 _HAS_OMP = hasattr(_lib, "spmm_hbag_core_omp")
 if _HAS_OMP:
@@ -363,14 +369,31 @@ def spmm_hbag(A_sparse, B: np.ndarray) -> np.ndarray:
 def spmm_hbag_bounded(A_sparse, B: np.ndarray) -> Tuple[np.ndarray, np.ndarray]:
     """SpMM de un solo hilo que devuelve (C, Bound).
 
-    C es el mismo resultado que spmm_hbag (float32). Bound (float64, misma
-    forma que C) es una cota superior por entrada del error absoluto de C
-    frente al producto exacto en aritmetica real, con redondeo binary32 por
-    operacion. Modelo: regla de propagacion de RR-PF BoundedNum; ver
-    src/spmm.c. Sin cota de error para entradas no finitas.
+    C es bit-exacto a spmm_hbag (float32). Bound (float64, misma forma que
+    C) es una cota superior por entrada del error absoluto de C frente al
+    producto exacto en aritmetica real, con redondeo binary32 por operacion.
+    Modelo: regla de propagacion de RR-PF BoundedNum; ver src/spmm.c. Sin
+    cota de error para entradas no finitas.
     """
     if not _HAS_BOUNDED:
         raise RuntimeError("libhbag.so sin spmm_hbag_core_bounded; recompila.")
+    return _run_bounded(_lib.spmm_hbag_core_bounded, A_sparse, B)
+
+
+def spmm_hbag_bounded_omp(A_sparse, B: np.ndarray) -> Tuple[np.ndarray, np.ndarray]:
+    """Variante OpenMP de spmm_hbag_bounded: mismo (C, Bound), mismo
+    resultado bit a bit, filas repartidas entre hilos. Respeta
+    OMP_NUM_THREADS del entorno."""
+    if not _HAS_BOUNDED_OMP:
+        raise RuntimeError(
+            "spmm_hbag_core_bounded_omp no esta disponible en este binario "
+            "(la compilacion cayo al fallback sin -fopenmp). "
+            "Usa spmm_hbag_bounded() en su lugar."
+        )
+    return _run_bounded(_lib.spmm_hbag_core_bounded_omp, A_sparse, B)
+
+
+def _run_bounded(fn, A_sparse, B: np.ndarray) -> Tuple[np.ndarray, np.ndarray]:
     row_ptr, col_idx, values = _extract_csr(A_sparse)
 
     row_ptr_c = np.ascontiguousarray(row_ptr, dtype=np.int32)
@@ -392,7 +415,7 @@ def spmm_hbag_bounded(A_sparse, B: np.ndarray) -> Tuple[np.ndarray, np.ndarray]:
 
     C = np.zeros((N, K), dtype=np.float32)
     Bound = np.zeros((N, K), dtype=np.float64)
-    _lib.spmm_hbag_core_bounded(
+    fn(
         ctypes.byref(A_struct),
         B_c.ctypes.data_as(ctypes.POINTER(ctypes.c_float)),
         C.ctypes.data_as(ctypes.POINTER(ctypes.c_float)),
@@ -586,6 +609,7 @@ def spmm_hbag_adaptive(
 __all__ = [
     "spmm_hbag",
     "spmm_hbag_bounded",
+    "spmm_hbag_bounded_omp",
     "spmm_hbag_omp",
     "spmm_hbag_native",
     "spmm_hbag_adaptive",

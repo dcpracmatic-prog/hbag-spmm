@@ -1,11 +1,13 @@
-# HBAG-SpMM-Adaptive v0.3.0
+# HBAG-SpMM-Adaptive v0.3.1
 
 [![tests](https://github.com/dcpracmatic-prog/hbag-spmm-benchmark/actions/workflows/test.yml/badge.svg)](https://github.com/dcpracmatic-prog/hbag-spmm-benchmark/actions/workflows/test.yml)
 
 SpMM (Sparse x Dense) CSR con schedule OpenMP **adaptativo** . con un
 schedule que reacciona a la irregularidad de densidad por fila. Bit-exact paralelo al kernel clasico.
 
-> Que trae v0.3.0:
+> Que trae v0.3.1:
+> - `spmm_hbag_bounded` y `spmm_hbag_bounded_omp`: SpMM con cota de error por entrada; C es bit-exacto al clasico (build con FMA o sin FMA).
+> - Que trae v0.3.0 (base):
 > - `spmm_hbag_core_omp64_adaptive`: 4 modos (`0` dynamic, `2` static, `3` balanced, otros = guided).
 > - Modo **balanced** (3): particion EXACTA por nnz acumulado, no es heuristica.
 > - Bindings Python: `spmm_hbag` / `spmm_hbag_omp` / `spmm_hbag_native` (int64) + `spmm_hbag_adaptive`.
@@ -24,7 +26,7 @@ aborta con `RuntimeError`.
 make all            # bench + cache_probe + libhbag.so
 make test           # test-c (./bench --self-test) + pytest
 pip install -e . --no-build-isolation
-python3 -c 'import hbag; print(hbag.__version__)'   # 0.3.0
+python3 -c 'import hbag; print(hbag.__version__)'   # 0.3.1
 ```
 
 Uso como libreria:
