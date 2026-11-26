@@ -13,8 +13,8 @@ authors = [{name = "HBAG contributors"}]
 dependencies = ["numpy", "scipy"]
 
 [project.optional-dependencies]
-# rr-pf: oracle de Fraction para tests/test_bounded_oracle.py (no esta en PyPI; ver README)
-test = ["pytest>=7", "rr-pf"]
+# rr-pf: oracle de Fraction para tests/test_bounded_oracle.py (en PyPI desde 3.1.0)
+test = ["pytest>=7", "rr-pf>=3.1.1"]
 
 [project.urls]
 Homepage = "https://example.invalid/hbag-spmm-adaptive"
