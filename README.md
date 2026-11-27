@@ -1,6 +1,13 @@
-# HBAG-SpMM-Adaptive v0.3.1
+# HBAG SpMM v0.3.1
 
-[![tests](https://github.com/dcpracmatic-prog/hbag-spmm-benchmark/actions/workflows/test.yml/badge.svg)](https://github.com/dcpracmatic-prog/hbag-spmm-benchmark/actions/workflows/test.yml)
+[![PyPI version](https://img.shields.io/pypi/v/hbag.svg)](https://pypi.org/project/hbag/)
+[![Dev Environment Prebuilds](https://github.com/dcpracmatic-prog/hbag-spmm/actions/workflows/codespaces/create_codespaces_prebuilds/badge.svg)](https://github.com/dcpracmatic-prog/hbag-spmm/actions/workflows/codespaces/create_codespaces_prebuilds)
+[![tests](https://github.com/dcpracmatic-prog/hbag-spmm/actions/workflows/test.yml/badge.svg)](https://github.com/dcpracmatic-prog/hbag-spmm/actions/workflows/test.yml)
+
+
+[![pages-build-deployment](https://github.com/dcpracmatic-prog/hbag-spmm/actions/workflows/pages/pages-build-deployment/badge.svg)](https://github.com/dcpracmatic-prog/hbag-spmm/actions/workflows/pages/pages-build-deployment)
+[![GitHub Advanced Security](https://github.com/dcpracmatic-prog/hbag-spmm/actions/workflows/agents/github-advanced-security/badge.svg)](https://github.com/dcpracmatic-prog/hbag-spmm/actions/workflows/agents/github-advanced-security)
+[![License: Apache-2.0](https://img.shields.io/badge/License-Apache_2.0-blue.svg)](LICENSE)
 
 SpMM (Sparse x Dense) CSR con schedule OpenMP **adaptativo** . con un
 schedule que reacciona a la irregularidad de densidad por fila. Bit-exact paralelo al kernel clasico.
