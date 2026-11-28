@@ -8,64 +8,139 @@ on:
     branches: [main]
   workflow_dispatch:
 
+permissions:
+  contents: read
+
 jobs:
   test:
+    name: Tests del repositorio
     runs-on: ubuntu-latest
 
     steps:
-      - name: Checkout repository
+      - name: Checkout
         uses: actions/checkout@v5
-        with:
-          submodules: false
 
-      - name: Set up Python
+      - name: Configurar Python
         uses: actions/setup-python@v5
         with:
           python-version: "3.12"
 
-      - name: Install dependencies
+      - name: Instalar herramientas nativas
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y build-essential binutils
+
+      - name: Instalar dependencias de pruebas
         run: |
           python -m pip install --upgrade pip
-          pip install setuptools wheel numpy scipy pytest
-          pip install torch --index-url https://download.pytorch.org/whl/cpu
+          python -m pip install numpy scipy pytest
 
-      - name: Install hbag package
-        run: |
-          pip install -e . --no-build-isolation
+      - name: Instalar el paquete desde el checkout
+        run: python -m pip install -e .
 
-      - name: Run correctness tests
-        run: |
-          pytest tests/ -v
+      - name: Ejecutar pruebas Python
+        run: python -m pytest tests/ -v
 
-      - name: Verify C benchmark builds cleanly
-        run: |
-          make bench
+      - name: Ejecutar self-test C
+        run: make test-c
 
-  publish:
+  package-test:
+    name: Construir e instalar el sdist limpio
     needs: test
-    if: github.event_name == 'workflow_dispatch' || startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-latest
-    permissions:
-      contents: read
-      id-token: write  # OIDC para PyPI Trusted Publishing
 
     steps:
-      - name: Checkout repository
+      - name: Checkout
         uses: actions/checkout@v5
 
-      - name: Set up Python
+      - name: Configurar Python
         uses: actions/setup-python@v5
         with:
           python-version: "3.12"
 
-      - name: Build sdist
+      - name: Instalar herramientas nativas
         run: |
-          python -m pip install --upgrade build
-          # Solo sdist: libhbag.so se compila en la maquina del usuario al instalar
-          # (-march=native no es portable en un wheel etiquetado py3-none-any).
-          python -m build --sdist
+          sudo apt-get update
+          sudo apt-get install -y build-essential binutils
 
-      - name: Publish to PyPI
+      - name: Instalar herramienta de build
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install build
+
+      - name: Verificar que el tag coincida con la versión del paquete
+        if: startsWith(github.ref, 'refs/tags/v')
+        run: |
+          TAG_VERSION="${GITHUB_REF_NAME#v}"
+          PACKAGE_VERSION="$(python -c 'import tomllib; print(tomllib.load(open("pyproject.toml", "rb"))["project"]["version"])')"
+          test "\(TAG_VERSION" = "\)PACKAGE_VERSION" || {
+            echo "El tag v$TAG_VERSION no coincide con la versión $PACKAGE_VERSION en pyproject.toml"
+            exit 1
+          }
+
+      - name: Construir sdist
+        run: python -m build --sdist --outdir dist
+
+      - name: Instalar sdist en un entorno virtual limpio
+        run: |
+          SDIST="$(find dist -maxdepth 1 -name 'hbag-*.tar.gz' -print -quit)"
+          test -n "$SDIST"
+
+          python -m venv /tmp/hbag-sdist-test
+          /tmp/hbag-sdist-test/bin/python -m pip install --upgrade pip
+          /tmp/hbag-sdist-test/bin/python -m pip install "$SDIST"
+
+      - name: Probar importación y cálculo desde el paquete instalado
+        run: |
+          mkdir -p /tmp/hbag-installed-smoke
+          cd /tmp/hbag-installed-smoke
+
+          /tmp/hbag-sdist-test/bin/python - <<'PY'
+          import numpy as np
+          import hbag
+
+          indptr = np.array([0, 1, 2], dtype=np.int64)
+          indices = np.array([0, 1], dtype=np.int64)
+          values = np.array([1.0, 2.0], dtype=np.float32)
+          dense = np.array([[3.0], [4.0]], dtype=np.float32)
+
+          result = hbag.spmm_hbag_adaptive(
+              (indptr, indices, values),
+              dense,
+              threads=1,
+          )
+
+          expected = np.array([[3.0], [8.0]], dtype=np.float32)
+          np.testing.assert_array_equal(result, expected)
+          print(f"hbag {hbag.__version__}: instalación y cálculo correctos")
+          PY
+
+      - name: Guardar el sdist validado
+        uses: actions/upload-artifact@v4
+        with:
+          name: hbag-sdist
+          path: dist/*.tar.gz
+          if-no-files-found: error
+
+  publish:
+    name: Publicar en PyPI
+    needs: package-test
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    environment:
+      name: pypi
+      url: https://pypi.org/project/hbag/
+    permissions:
+      id-token: write
+
+    steps:
+      - name: Descargar el sdist probado
+        uses: actions/download-artifact@v4
+        with:
+          name: hbag-sdist
+          path: dist/
+
+      - name: Publicar el artefacto validado
         uses: pypa/gh-action-pypi-publish@release/v1
         with:
           packages-dir: dist/
