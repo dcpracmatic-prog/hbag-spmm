@@ -1,7 +1,9 @@
 #include <math.h>
 #include <stdlib.h>
 #include <string.h>
+#ifdef _OPENMP
 #include <omp.h>
+#endif
 #include "spmm.h"
 
 void spmm_csr_std(const CSRMatrix *A, const float *B, float *C, int n, int k) {
@@ -58,18 +60,24 @@ void spmm_hbag_core(const CSRMatrix *A, const float *B, float *C, int n, int k) 
  * usa fmaf explicitamente; sin FMA se usa producto y suma separados, igual
  * que el clasico sin contraccion. La version OpenMP reparte filas: cada
  * fila es independiente, asi que su resultado es identico al serial. */
-static inline void bounded_row(const CSRMatrix *A, const float *B, float *C,
-                               double *Bound, int i, int k, double *acc) {
-    const double two_u = 2.0 * (1.0 / 16777216.0);      /* 2u = 2^-23 */
+static inline void bounded_row(
+    const CSRMatrix *A, const float *B, float *C, double *Bound,
+    int i, int k, double *acc
+) {
+    const double two_u = 0x1p-23; /* 2 * 2^-24 */
     int row_start = A->row_ptr[i];
     int row_end = A->row_ptr[i + 1];
     float *c_row = &C[(size_t)i * k];
     double *b_out = &Bound[(size_t)i * k];
     memset(c_row, 0, (size_t)k * sizeof(float));
 
-    if (acc == NULL) {
-        /* Sin memoria para la cota: C sigue correcto, la cota es infinita
-         * (valida pero inutil). Solo ocurre si malloc falla. */
+    if (row_start == row_end) {
+        for (int c = 0; c < k; c++) b_out[c] = 0.0;
+        return;
+    }
+
+    if (row_end - row_start > 1000000) {
+        /* overflow guard: cota infinita, C sigue calculandose */
         for (int j = row_start; j < row_end; j++) {
             float val = A->values[j];
             const float *b_row = &B[(size_t)A->col_idx[j] * k];
@@ -113,6 +121,7 @@ void spmm_hbag_core_bounded(const CSRMatrix *A, const float *B, float *C,
 
 void spmm_hbag_core_bounded_omp(const CSRMatrix *A, const float *B, float *C,
                                 double *Bound, int n, int k) {
+#ifdef _OPENMP
     #pragma omp parallel
     {
         double *acc = (double *)malloc((size_t)k * sizeof(double));
@@ -122,6 +131,10 @@ void spmm_hbag_core_bounded_omp(const CSRMatrix *A, const float *B, float *C,
         }
         free(acc);
     }
+#else
+    /* Fallback serial: mismo resultado bit-exacto */
+    spmm_hbag_core_bounded(A, B, C, Bound, n, k);
+#endif
 }
 
 void generate_sparse(CSRMatrix *A, int n, double density, unsigned int seed) {
@@ -144,6 +157,7 @@ void generate_sparse(CSRMatrix *A, int n, double density, unsigned int seed) {
 }
 
 void spmm_hbag_core_omp(const CSRMatrix *A, const float *B, float *C, int n, int k) {
+#ifdef _OPENMP
     #pragma omp parallel for schedule(dynamic, 64)
     for (int i = 0; i < n; i++) {
         int row_start = A->row_ptr[i];
@@ -160,6 +174,10 @@ void spmm_hbag_core_omp(const CSRMatrix *A, const float *B, float *C, int n, int
             }
         }
     }
+#else
+    /* Fallback serial */
+    spmm_hbag_core(A, B, C, n, k);
+#endif
 }
 
 /* Nucleo compartido de una fila: identico orden de suma en los 3 modos
@@ -189,18 +207,26 @@ void spmm_hbag_core_omp64(
     const float *data, const long long *indices, const long long *indptr,
     const float *B, float *C, long long rows, long long K, int num_threads
 ) {
+#ifdef _OPENMP
     if (num_threads > 0) omp_set_num_threads(num_threads);
 
     #pragma omp parallel for schedule(dynamic, 64)
     for (long long i = 0; i < rows; i++) {
         spmm_row64(i, data, indices, indptr, B, C, K);
     }
+#else
+    (void)num_threads;
+    for (long long i = 0; i < rows; i++) {
+        spmm_row64(i, data, indices, indptr, B, C, K);
+    }
+#endif
 }
 
 /* Particion EXACTA por nnz acumulado (modo 3, "balanced"): biseccion sobre
  * indptr para que cada hilo reciba un tramo de filas con ~el mismo total
  * de no-ceros. No es heuristica de scheduler -- es una cota deterministica
  * calculada antes de arrancar, tal como documenta spmm.h. */
+#ifdef _OPENMP
 static void balanced_row_ranges(
     const long long *indptr, long long rows, int num_threads, long long *starts
 ) {
@@ -218,12 +244,14 @@ static void balanced_row_ranges(
     }
     starts[num_threads] = rows;
 }
+#endif
 
 void spmm_hbag_core_omp64_adaptive(
     const float *data, const long long *indices, const long long *indptr,
     const float *B, float *C, long long rows, long long K,
     int num_threads, int chunk, int schedule_mode
 ) {
+#ifdef _OPENMP
     int nth = (num_threads > 0) ? num_threads : omp_get_max_threads();
     int eff_chunk = (chunk > 0) ? chunk : 64;
 
@@ -261,4 +289,13 @@ void spmm_hbag_core_omp64_adaptive(
     for (long long i = 0; i < rows; i++) {
         spmm_row64(i, data, indices, indptr, B, C, K);
     }
+#else
+    /* Fallback serial: ignora schedule_mode / chunk / num_threads */
+    (void)num_threads;
+    (void)chunk;
+    (void)schedule_mode;
+    for (long long i = 0; i < rows; i++) {
+        spmm_row64(i, data, indices, indptr, B, C, K);
+    }
+#endif
 }
