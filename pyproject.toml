@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "hbag"
-version = "0.3.1"
+version = "0.3.2"
 description = "Sparse x Dense matrix multiply with adaptive OpenMP scheduling"
 readme = "README.md"
 requires-python = ">=3.9"
