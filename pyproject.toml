@@ -9,15 +9,15 @@ description = "Sparse x Dense matrix multiply with adaptive OpenMP scheduling"
 readme = "README.md"
 requires-python = ">=3.9"
 license = {text = "Apache-2.0"}
-authors = [{name = "HBAG contributors"}]
-dependencies = ["numpy", "scipy"]
+authors = [{name = "Dcpracmatic-prog"}]
+dependencies = ["numpy"]
 
 [project.optional-dependencies]
 # rr-pf: oracle de Fraction para tests/test_bounded_oracle.py (en PyPI desde 3.1.0)
 test = ["pytest>=7", "rr-pf>=3.1.1"]
 
 [project.urls]
-Homepage = "https://example.invalid/hbag-spmm-adaptive"
+Homepage = "https://github.com/Dcpracmatic-prog/hbag-spmm"
 
 [tool.setuptools]
 include-package-data = true
